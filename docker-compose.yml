@@ -6,7 +6,7 @@ services:
     labels:
       - traefik.http.routers.${APP_TAG}.rule=Host(`${APP_SITE:?Must be set}`)
       - traefik.http.routers.${APP_TAG}.service=${APP_TAG}
-      - traefik.http.services.${APP_TAG}.loadbalancer.server.port=${LISTEN}
+      - traefik.http.services.${APP_TAG}.loadbalancer.server.port=${HTTP_PORT}
       # # Uncomment this to have GRPC outside
       # - traefik.http.services.${APP_TAG}-grpc.loadbalancer.server.scheme=h2c
       # - traefik.http.services.${APP_TAG}-grpc.loadbalancer.server.port=${LISTEN_GRPC}
@@ -19,8 +19,8 @@ services:
     volumes:
       - ./static:/static
     environment:
-      - LISTEN
-      - LISTEN_GRPC
+      - HTTP_LISTEN
+      - GRPC_LISTEN
       - ROOT
       - LOG_DEBUG
       - LOG_FORMAT

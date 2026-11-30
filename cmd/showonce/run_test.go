@@ -28,8 +28,8 @@ func TestRunErrors(t *testing.T) {
 		{"UnknownFlag", config.ExitBadArgs, []string{"-0"}},
 		{"IncorrectEndPoint", config.ExitError, []string{
 			"--log.debug",
-			"--listen", "xx:unknown",
-			"--listen_grpc", fmt.Sprintf(":%d", ports[0]),
+			"--http.listen", "xx:unknown",
+			"--grpc.listen", fmt.Sprintf(":%d", ports[0]),
 		}},
 	}
 	ctx := context.Background()
@@ -49,8 +49,8 @@ func TestRun(t *testing.T) {
 	// Save original args
 	a := os.Args
 	os.Args = append([]string{a[0]},
-		"--listen", fmt.Sprintf(":%d", ports[0]),
-		"--listen_grpc", fmt.Sprintf(":%d", ports[1]),
+		"--http.listen", fmt.Sprintf(":%d", ports[0]),
+		"--grpc.listen", fmt.Sprintf(":%d", ports[1]),
 	)
 	var c int
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

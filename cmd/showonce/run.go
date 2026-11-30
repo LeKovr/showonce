@@ -1,4 +1,4 @@
-// Packahe main holds showonce service.
+// Package main holds showonce service.
 package main
 
 // See also: https://blog.logrocket.com/guide-to-grpc-gateway/
@@ -14,7 +14,10 @@ import (
 	"strings"
 
 	"github.com/LeKovr/go-kit/config"
+	"github.com/LeKovr/go-kit/observability"
 	"github.com/LeKovr/go-kit/server"
+	grpcserver "github.com/LeKovr/go-kit/server/grpc"
+	httpserver "github.com/LeKovr/go-kit/server/http"
 	"github.com/LeKovr/go-kit/slogger"
 	"github.com/LeKovr/go-kit/ver"
 	"github.com/dopos/narra"
@@ -37,17 +40,18 @@ import (
 
 // Config holds all config vars.
 type Config struct {
-	Listen     string `default:":8080" description:"Addr and port which server listens at (srv_listen not used)" env:"LISTEN"      long:"listen"`
-	ListenGRPC string `default:":8081" description:"Addr and port which GRPC pub server listens at"              env:"LISTEN_GRPC" long:"listen_grpc"`
-	Root       string `default:""      description:"Static files root directory"                                 env:"ROOT"        long:"root"`
+	Root string `default:""      description:"Static files root directory"                                 env:"ROOT"        long:"root"`
 
 	HTMLPath   string `default:"html" description:"Static site subdirectory"                 long:"html"`
 	PrivPrefix string `default:"/my/" description:"URI prefix for pages which requires auth" long:"priv"`
 
-	Logger     slogger.Config `env-namespace:"LOG" group:"Logging Options"      namespace:"log"`
-	AuthServer narra.Config   `env-namespace:"AS"  group:"Auth Service Options" namespace:"as"`
-	Storage    storage.Config `env-namespace:"DB"  group:"Storage Options"      namespace:"db"`
-	Server     server.Config  `env-namespace:"SRV" group:"Server Options"       namespace:"srv"`
+	Logger        slogger.Config       `env-namespace:"LOG" group:"Logging Options"      namespace:"log"`
+	AuthServer    narra.Config         `env-namespace:"AS"  group:"Auth Service Options" namespace:"as"`
+	Storage       storage.Config       `env-namespace:"DB"  group:"Storage Options"      namespace:"db"`
+	Server        server.Config        `env-namespace:"SRV" group:"Server Options"       namespace:"srv"`
+	HTTP          httpserver.Config    `env-namespace:"HTTP" group:"HTTP Options"        namespace:"http"`
+	GRPC          grpcserver.Config    `env-namespace:"GRPC" group:"gRPC Options"        namespace:"grpc"`
+	Observability observability.Config `env-namespace:"OTEL" group:"OpenTelemetry Options" namespace:"otel"`
 
 	config.EnableShowVersion
 	config.EnableConfigDefGen
@@ -95,6 +99,19 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 
 	go ver.Check(repo, version)
 
+	/* go-kit/observability */
+
+	obs, err := observability.New(ctx, cfg.Observability, application, version)
+	if err != nil {
+		return
+	}
+
+	defer func() {
+		if shutdownErr := obs.Shutdown(context.WithoutCancel(ctx)); shutdownErr != nil {
+			err = fmt.Errorf("observability shutdown: %w", shutdownErr)
+		}
+	}()
+
 	db := storage.New(cfg.Storage)
 
 	Interceptor := func(ctx context.Context, req interface{}, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
@@ -108,9 +125,9 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 
 	// Public GRPC Service
 	// Доступен извне, отдельный порт
-	grpcPubServer := grpc.NewServer(opts...)
-	gen.RegisterPublicServiceServer(grpcPubServer, app.NewPublicService(db))
-	reflection.Register(grpcPubServer)
+	grpcPubSrv := grpcserver.New(cfg.GRPC, append([]grpc.ServerOption{grpc.StatsHandler(obs.GRPCServerHandler())}, opts...)...)
+	gen.RegisterPublicServiceServer(grpcPubSrv.Server(), app.NewPublicService(db))
+	reflection.Register(grpcPubSrv.Server())
 
 	muxPub := runtime.NewServeMux()
 	dialOpts := []grpc.DialOption{
@@ -120,20 +137,13 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 	// Private GRPC Service
 	// Доступен только через HTTP
 	// Авторизацию делает HTTP Handler
-	grpcPrivServer := grpc.NewServer(opts...) // TODO: UnaryInterceptor: md[app.MDUserKey]!=""
-	gen.RegisterPrivateServiceServer(grpcPrivServer, app.NewPrivateService(db))
+	grpcPrivSrv := grpcserver.New(cfg.GRPC, append([]grpc.ServerOption{grpc.StatsHandler(obs.GRPCServerHandler())}, opts...)...)
+	gen.RegisterPrivateServiceServer(grpcPrivSrv.Server(), app.NewPrivateService(db))
 
 	mux := runtime.NewServeMux(
 		runtime.WithMetadata(func(_ context.Context, request *http.Request) metadata.MD {
 			userName := request.Header.Get(cfg.AuthServer.UserHeader)
 			slog.Info("Got PrivGRPC", "user", userName)
-			/*
-				   	type key string
-				   	const myCustomKey key = "key"
-				   	func f(ctx context.Context) {
-				       ctx = context.WithValue(ctx, myCustomKey, "foo")
-					}
-			*/
 
 			md := metadata.Pairs(app.MDUserKey, userName)
 
@@ -152,24 +162,27 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 		return
 	}
 
-	srv := server.New(cfg.Server).WithStatic(hfs).WithVersion(version)
+	/* go-kit/server/http */
+
+	httpSrv := httpserver.New(cfg.HTTP).WithStatic(hfs).WithVersion(version)
+	httpSrv.Use(obs.HTTPMiddleware())
 
 	// Setup OAuth
 	cfg.AuthServer.Do401 = true // we need redirect instead status 401
 	auth := narra.New(&cfg.AuthServer)
-	auth.SetupRoutes(srv.ServeMux(), cfg.PrivPrefix)
+	auth.SetupRoutes(httpSrv.ServeMux(), cfg.PrivPrefix)
 	re := regexp.MustCompile("^" + cfg.PrivPrefix)
 
-	srv.Use(func(_ http.Handler) http.Handler {
-		return auth.ProtectMiddleware(withGW(mux, muxPub, srv.ServeMux()), re)
+	httpSrv.Use(func(_ http.Handler) http.Handler {
+		return auth.ProtectMiddleware(withGW(mux, muxPub, httpSrv.ServeMux()), re)
 	})
 
-	err = gen.RegisterPublicServiceHandlerFromEndpoint(ctx, muxPub, cfg.ListenGRPC, dialOpts)
+	err = gen.RegisterPublicServiceHandlerFromEndpoint(ctx, muxPub, cfg.GRPC.Listen, dialOpts)
 	if err != nil {
 		return
 	}
 
-	clientAddr := chooseClientAddr(cfg.Listen)
+	clientAddr := chooseClientAddr(cfg.HTTP.Listen)
 
 	err = gen.RegisterPrivateServiceHandlerFromEndpoint(ctx, mux, clientAddr, dialOpts)
 	if err != nil {
@@ -179,7 +192,7 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 	// creating a listener for GRPC server
 	var listenerPub net.Listener
 
-	listenerPub, err = net.Listen("tcp", cfg.ListenGRPC)
+	listenerPub, err = net.Listen("tcp", cfg.GRPC.Listen)
 	if err != nil {
 		return
 	}
@@ -187,7 +200,7 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 	// creating a listener for HTTP server
 	var listener net.Listener
 
-	listener, err = net.Listen("tcp", cfg.Listen)
+	listener, err = net.Listen("tcp", cfg.HTTP.Listen)
 	if err != nil {
 		return
 	}
@@ -200,31 +213,31 @@ func Run(ctx context.Context, exitFunc func(code int)) {
 	// a different listener for HTTP2 since gRPC uses HTTP2
 	grpcL := m.Match(cmux.HTTP2())
 
-	srv.Use(cfg.Server.WithAccessLog)
-	srv.WithListener(httpL)
-	srv.WithShutdown(
-		func(_ context.Context) error {
-			grpcPrivServer.GracefulStop()
-			grpcPubServer.GracefulStop()
+	httpSrv.WithListener(httpL)
+	grpcPubSrv.WithListener(listenerPub)
+	grpcPrivSrv.WithListener(grpcL)
 
-			return nil
-		})
+	srv := server.New(cfg.Server).WithShutdown(httpSrv.Shutdown, grpcPubSrv.Shutdown, grpcPrivSrv.Shutdown)
 
 	err = srv.Run(ctx,
+		httpSrv.Run,
+		grpcPrivSrv.Run,
 		func(_ context.Context) error {
-			return grpcPrivServer.Serve(grpcL)
-		},
-		func(_ context.Context) error {
-			slog.Info("Start GRPC service", "addr", cfg.ListenGRPC)
+			slog.Info("Start GRPC service", "addr", cfg.GRPC.Listen)
 
-			return grpcPubServer.Serve(listenerPub)
+			return grpcPubSrv.Run(context.WithoutCancel(ctx))
 		},
 		func(_ context.Context) error {
-			slog.Info("Start HTTP service", "addr", cfg.Listen)
+			slog.Info("Start HTTP service", "addr", cfg.HTTP.Listen)
 
 			return m.Serve()
 		},
 	)
+
+	// Suppress expected shutdown errors (context cancellation, closed listeners).
+	if err != nil && server.IsExpectedShutdown(err) {
+		err = nil
+	}
 }
 
 func withGW(gwmux, gwmuxPub *runtime.ServeMux, handler http.Handler) http.Handler {

@@ -6,6 +6,7 @@ package showonce
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/oklog/ulid/v2"
@@ -52,24 +53,30 @@ func NewPublicService(db StorageIface) *PublicServiceImpl {
 // GetMetadata - вернуть метаданные по id.
 func (service PublicServiceImpl) GetMetadata(_ context.Context, id *gen.ItemId) (*gen.ItemMeta, error) {
 	rv, err := service.Store.GetMeta(id.GetId())
-	if err != nil && errors.Is(err, storerr.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, err.Error())
+	if err != nil {
+		if errors.Is(err, storerr.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, err.Error())
+		}
+		return nil, fmt.Errorf("get metadata: %w", err)
 	}
 
-	return rv, err
+	return rv, nil
 }
 
-// GetData -вернуть контент по id.
+// GetData - вернуть контент по id.
 func (service PublicServiceImpl) GetData(_ context.Context, id *gen.ItemId) (*gen.ItemData, error) {
 	rv, err := service.Store.GetData(id.GetId())
-	if err != nil && errors.Is(err, storerr.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, err.Error())
+	if err != nil {
+		if errors.Is(err, storerr.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, err.Error())
+		}
+		return nil, fmt.Errorf("get data: %w", err)
 	}
 
-	return rv, err
+	return rv, nil
 }
 
-// PrivateServiceImpl - реадизация PrivateService.
+// PrivateServiceImpl - реализация PrivateService.
 type PrivateServiceImpl struct {
 	gen.UnimplementedPrivateServiceServer
 	Store StorageIface
@@ -89,10 +96,12 @@ func (service PrivateServiceImpl) NewItem(ctx context.Context, req *gen.NewItemR
 
 	idStr, err := service.Store.SetItem(*user, req)
 	if err != nil {
-		slog.Error("NewItemError", "error", err)
+		slog.Error("NewItemError", "error", err, "user", *user)
 
-		return nil, err
+		return nil, fmt.Errorf("set item: %w", err)
 	}
+
+	slog.Info("NewItemCreated", "id", idStr.String(), "user", *user)
 
 	return &gen.ItemId{Id: idStr.String()}, nil
 }
@@ -105,22 +114,28 @@ func (service PrivateServiceImpl) GetItems(ctx context.Context, _ *emptypb.Empty
 	}
 
 	rv, err := service.Store.Items(*user)
+	if err != nil {
+		return nil, fmt.Errorf("get items: %w", err)
+	}
 
-	return rv, err
+	return rv, nil
 }
 
 // GetStats - общая статистика (всего/активных текстов, макс дата активного текста).
 func (service PrivateServiceImpl) GetStats(ctx context.Context, _ *emptypb.Empty) (*gen.StatsResponse, error) {
-	slog.Info("GetStats")
-
 	user, err := fetchUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	rv, err := service.Store.Stats(*user)
+	slog.Info("GetStats", "user", *user)
 
-	return rv, err
+	rv, err := service.Store.Stats(*user)
+	if err != nil {
+		return nil, fmt.Errorf("get stats: %w", err)
+	}
+
+	return rv, nil
 }
 
 // fetchUser fetches user name from ctx metadata.
@@ -129,8 +144,9 @@ func fetchUser(ctx context.Context) (*string, error) {
 	if !ok {
 		return nil, status.Error(codes.PermissionDenied, ErrMetadataMissing.Error())
 	}
+
 	// Fetch Username
-	users, ok := md["user"]
+	users, ok := md[MDUserKey]
 	if !ok || len(users) == 0 || users[0] == "" {
 		slog.Info("Username must be set")
 
