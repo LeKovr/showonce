@@ -2,7 +2,8 @@
 showonce
 !cmd/showonce
 coverage.out
-buf.lock
+protobuf.lock
 dist/
+_easyp/
 coverage.*
 rspec.xml

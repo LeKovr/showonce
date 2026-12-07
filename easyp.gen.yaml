@@ -1,0 +1,9 @@
+version: v1
+inputs:
+  paths:
+    - proto
+plugins:
+  - name: go
+    out: zgen/go
+    opts:
+      paths: source_relative

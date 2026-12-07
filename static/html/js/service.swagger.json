@@ -216,6 +216,7 @@
         "details": {
           "type": "array",
           "items": {
+            "type": "object",
             "$ref": "#/definitions/protobufAny"
           }
         }
@@ -225,7 +226,8 @@
       "type": "object",
       "properties": {
         "data": {
-          "type": "string"
+          "type": "string",
+          "title": "Данные секрета"
         }
       },
       "title": "Данные секрета"
@@ -245,8 +247,10 @@
         "items": {
           "type": "array",
           "items": {
+            "type": "object",
             "$ref": "#/definitions/v1ItemMetaWithId"
-          }
+          },
+          "title": "Список секретов"
         }
       },
       "title": "Список секретов"
@@ -255,24 +259,30 @@
       "type": "object",
       "properties": {
         "title": {
-          "type": "string"
+          "type": "string",
+          "title": "описание"
         },
         "group": {
-          "type": "string"
+          "type": "string",
+          "title": "идентификатор для группировки"
         },
         "owner": {
-          "type": "string"
+          "type": "string",
+          "title": "автор"
         },
         "status": {
-          "$ref": "#/definitions/v1ItemStatus"
+          "$ref": "#/definitions/v1ItemStatus",
+          "title": "статус"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "title": "момент создания"
         },
         "modifiedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "title": "первоначально - срок автоудаления, после показа - момент показа"
         }
       },
       "title": "Метаданные секрета"
@@ -281,10 +291,12 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "title": "идентификатор"
         },
         "meta": {
-          "$ref": "#/definitions/v1ItemMeta"
+          "$ref": "#/definitions/v1ItemMeta",
+          "title": "метаданные"
         }
       },
       "title": "Метаданные секрета с идентификатором"
@@ -306,19 +318,24 @@
       "type": "object",
       "properties": {
         "title": {
-          "type": "string"
+          "type": "string",
+          "title": "описание"
         },
         "group": {
-          "type": "string"
+          "type": "string",
+          "title": "идентификатор для группировки"
         },
         "expire": {
-          "type": "string"
+          "type": "string",
+          "title": "срок актуальности"
         },
         "expireUnit": {
-          "type": "string"
+          "type": "string",
+          "title": "единица срока актуальности (\"d\" - день, остальные варианты - как в go: \"ns\", \"us\" (or \"µs\"), \"ms\", \"s\", \"m\", \"h\")"
         },
         "data": {
-          "type": "string"
+          "type": "string",
+          "title": "текст секрета, удаляется после первого показа"
         }
       },
       "title": "Аргументы запроса на создание"
@@ -328,19 +345,23 @@
       "properties": {
         "total": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "title": "Всего в хранилище"
         },
         "wait": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "title": "Готово к прочтению"
         },
         "read": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "title": "Прочитано"
         },
         "expired": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "title": "Истек срок актуальности"
         }
       },
       "title": "Статистика по секретам"
@@ -349,10 +370,12 @@
       "type": "object",
       "properties": {
         "my": {
-          "$ref": "#/definitions/v1Stats"
+          "$ref": "#/definitions/v1Stats",
+          "title": "Данные по текущему пользователю"
         },
         "other": {
-          "$ref": "#/definitions/v1Stats"
+          "$ref": "#/definitions/v1Stats",
+          "title": "Данные по остальным пользователям"
         }
       },
       "title": "Ответ на запрос статистика"

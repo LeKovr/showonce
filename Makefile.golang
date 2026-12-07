@@ -55,7 +55,7 @@ $(PRG_DEST): $(SOURCES) go.mod
 
 ## Build & run app
 run: $(PRG)
-	./$(PRG) --log.debug --root=static --listen $(LISTEN) --listen_grpc $(LISTEN_GRPC)
+	./$(PRG) --log.debug --root=static --http.listen $(HTTP_LISTEN) --grpc.listen $(GRPC_LISTEN)
 
 ## Format go sources
 fmt:
@@ -94,7 +94,7 @@ test-race:
 	$(GO) test -tags test -race -covermode=atomic -coverprofile=$@ ./...
 
 test-ci:
-	@go run gotest.tools/gotestsum@v1.12.0 -f testdox --junitfile rspec.xml ./...
+	@go run gotest.tools/gotestsum@v1.13.0 -f testdox --junitfile rspec.xml ./...
 
 # internal target
 coverage.out: $(SOURCES)
@@ -143,35 +143,39 @@ config.md: $(PRG_DEST)
 ## GRPC operations
 #:
 
-BUF_IMG ?= ghcr.io/apisite/gogens
-#BUF_IMG ?= buf
+# Image with all code generators (github.com/dopos/gogens), used instead of locally installed tools
+GENS_IMG ?= ghcr.io/lekovr/gogens:v1.1.0
+# Volume for easyp cache (downloaded protobuf deps), keeps the project dir clean
+EASYP_CACHE ?= $(PRG)-easyp-cache
+# Run easyp inside generators image as current user, so generated files keep owner
+EASYP := docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -v $(EASYP_CACHE):/tmp \
+	-v `pwd`:/workspace -w /workspace $(GENS_IMG) easyp
 
-## Generate files
-buf-gen:
-	docker run --rm  -v `pwd`:/mnt/pwd -w /mnt/pwd $(BUF_IMG) --debug generate --template buf.gen.yaml --path proto
+## Download protobuf deps into cache volume (needs git in $(GENS_IMG))
+protobuf-deps:
+	$(EASYP) mod download
 
-## Run buf command
-buf-cmd:
-	docker run --rm -it  -v `pwd`:/mnt/pwd -w /mnt/pwd $(BUF_IMG) $(CMD)
+## Generate files from proto (easyp v1: protobuf.mod + easyp.gen.yaml)
+easyp-gen:
+	$(EASYP) mod tidy
+	$(EASYP) generate
 
-## Run sh command
-buf-sh:
-	docker run --rm -it --entrypoint /bin/sh -v `pwd`:/mnt/pwd -w /mnt/pwd $(BUF_IMG) $(CMD)
+## Generate files, docs and JS API
+gen: easyp-gen js
 
-.PHONY: buf.lock
+## Run easyp command in generators image
+easyp-cmd:
+	$(EASYP) $(CMD)
 
-## Fetch buf.lock
-buf.lock:
-	@id=$$(docker create $(BUF_IMG)) ; \
-	docker cp $$id:/app/$@ $@ ; \
-	docker rm -v $$id
+.PHONY: protobuf-deps
 
 ## Generate JS API
-js: static/js/api.js
+js: static/html/js/api.js
 
-static/js/api.js: zgen/ts/proto/service.pb.ts
-	docker run --rm  -v `pwd`:/mnt/pwd -w /mnt/pwd --entrypoint /go/bin/esbuild $(BUF_IMG)  \
-	  zgen/ts/proto/service.pb.ts --bundle --outfile=/mnt/pwd/static/js/api.js --global-name=AppAPI
+static/html/js/api.js: zgen/ts/proto/service.pb.ts
+	docker run --rm --user $$(id -u):$$(id -g) -v `pwd`:/workspace -w /workspace \
+	  --entrypoint /go/bin/esbuild $(GENS_IMG) \
+	  zgen/ts/proto/service.pb.ts --bundle --outfile=static/html/js/api.js --global-name=AppAPI
 
 # ------------------------------------------------------------------------------
 ## Prepare distros
