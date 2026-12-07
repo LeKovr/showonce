@@ -32,7 +32,21 @@ func TestRunErrors(t *testing.T) {
 			"--grpc.listen", fmt.Sprintf(":%d", ports[0]),
 		}},
 	}
-	ctx := context.Background()
+	// Disable OTLP upload (no collector in test env)
+	originalTracesValue, originalTracesExists := os.LookupEnv("OTEL_ENABLE_TRACES")
+	if originalTracesExists {
+		defer os.Setenv("OTEL_ENABLE_TRACES", originalTracesValue)
+	}
+	os.Unsetenv("OTEL_ENABLE_TRACES")
+
+	originalMetricsValue, originalMetricsExists := os.LookupEnv("OTEL_ENABLE_METRICS")
+	if originalMetricsExists {
+		defer os.Setenv("OTEL_ENABLE_METRICS", originalMetricsValue)
+	}
+	os.Unsetenv("OTEL_ENABLE_METRICS")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
 	for _, tt := range tests {
 		os.Args = append([]string{a[0]}, tt.args...)
 		var c int
@@ -52,8 +66,20 @@ func TestRun(t *testing.T) {
 		"--http.listen", fmt.Sprintf(":%d", ports[0]),
 		"--grpc.listen", fmt.Sprintf(":%d", ports[1]),
 	)
+	// Disable OTLP upload (no collector in test env)
+	originalTracesValue, originalTracesExists := os.LookupEnv("OTEL_ENABLE_TRACES")
+	if originalTracesExists {
+		defer os.Setenv("OTEL_ENABLE_TRACES", originalTracesValue)
+	}
+	os.Unsetenv("OTEL_ENABLE_TRACES")
+
+	originalMetricsValue, originalMetricsExists := os.LookupEnv("OTEL_ENABLE_METRICS")
+	if originalMetricsExists {
+		defer os.Setenv("OTEL_ENABLE_METRICS", originalMetricsValue)
+	}
+	os.Unsetenv("OTEL_ENABLE_METRICS")
 	var c int
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	cmd.Run(ctx, func(code int) { c = code })
 	ass.Equal(t, config.ExitNormal, c, "Normal run")
