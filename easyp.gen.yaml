@@ -7,3 +7,12 @@ plugins:
     out: zgen/go
     opts:
       paths: source_relative
+  # OpenAPI (Swagger) spec served by the web UI.
+  # Options mirror the pre-easyp buf.gen.yaml openapiv2 plugin.
+  - name: openapiv2
+    out: static/html/js
+    opts:
+      - output_format=json
+      - allow_merge=true
+      - merge_file_name=service
+      - openapi_configuration=proto/config.swagger.yaml
