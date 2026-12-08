@@ -26,8 +26,9 @@ plugins:
       - openapi_configuration=proto/config.swagger.yaml
   - name: doc
     out: proto
+    # Template is taken from the generators image (gogens), not from the project
     opts:
-      - template.tmpl,README.md
+      - /template.tmpl,README.md
   # TypeScript API, bundled into static/html/js/api.js by the js target
   - name: grpc-gateway-ts
     out: zgen/ts
