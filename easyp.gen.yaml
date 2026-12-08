@@ -7,6 +7,14 @@ plugins:
     out: zgen/go
     opts:
       paths: source_relative
+  - name: go-grpc
+    out: zgen/go
+    opts:
+      paths: source_relative
+  - name: grpc-gateway
+    out: zgen/go
+    opts:
+      paths: source_relative
   # OpenAPI (Swagger) spec served by the web UI.
   # Options mirror the pre-easyp buf.gen.yaml openapiv2 plugin.
   - name: openapiv2
@@ -16,3 +24,13 @@ plugins:
       - allow_merge=true
       - merge_file_name=service
       - openapi_configuration=proto/config.swagger.yaml
+  - name: doc
+    out: proto
+    opts:
+      - template.tmpl,README.md
+  # TypeScript API, bundled into static/html/js/api.js by the js target
+  - name: grpc-gateway-ts
+    out: zgen/ts
+    opts:
+      - ts_import_roots=.
+      - fetch_module_directory=.
